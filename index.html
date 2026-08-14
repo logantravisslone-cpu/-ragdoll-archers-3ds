@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Ragdoll Archers 3DS</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;font-family:Arial,sans-serif}
+body{display:flex;align-items:center;justify-content:center}
+#app{width:100%;height:100%;max-width:900px;position:relative;background:#1b2430;overflow:hidden}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#menu{background:linear-gradient(#182535,#0d1118)}
+h1{font-size:clamp(30px,8vw,70px);margin:0 0 8px;text-align:center;color:#fff}
+.sub{color:#aebdca;margin-bottom:30px;text-align:center}
+button{border:0;border-radius:14px;padding:15px 30px;font-size:20px;font-weight:bold;background:#fff;color:#18202a;cursor:pointer}
+button:active{transform:scale(.96)}
+#game{display:none;justify-content:flex-start}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none;color:white;font-weight:bold;text-shadow:0 2px 3px #000}
+#hint{position:absolute;bottom:12px;left:0;right:0;text-align:center;color:#fff9;font-size:14px;pointer-events:none}
+#restart{display:none;position:absolute;left:50%;top:55%;transform:translate(-50%,-50%);z-index:3}
+#back{position:absolute;top:8px;right:8px;padding:8px 12px;font-size:14px;z-index:3;display:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="menu" class="screen">
+    <h1>RAGDOLL ARCHERS</h1>
+    <div class="sub">3DS-style mini version • v0.1</div>
+    <button id="play">PLAY</button>
+    <div style="height:14px"></div>
+    <div class="sub">Drag to aim • release to fire</div>
+  </div>
+
+  <div id="game" class="screen">
+    <canvas id="canvas"></canvas>
+    <div id="hud"><span id="score">Score: 0</span><span id="hp">HP: 100</span></div>
+    <div id="hint">Touch/drag from your archer to aim, then release</div>
+    <button id="restart">PLAY AGAIN</button>
+    <button id="back">MENU</button>
+  </div>
+</div>
+
+<script>
+const canvas=document.getElementById("canvas"),ctx=canvas.getContext("2d");
+const menu=document.getElementById("menu"),game=document.getElementById("game");
+const play=document.getElementById("play"),restart=document.getElementById("restart"),back=document.getElementById("back");
+const scoreEl=document.getElementById("score"),hpEl=document.getElementById("hp");
+
+let W,H,dpr,playing=false,score=0,last=0,drag=false,aim={x:0,y:0};
+let player,enemies=[],arrows=[],particles=[];
+
+function resize(){
+  dpr=Math.min(devicePixelRatio||1,2);
+  W=canvas.clientWidth; H=canvas.clientHeight;
+  canvas.width=W*dpr; canvas.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+addEventListener("resize",resize);
+
+function reset(){
+  resize(); score=0; arrows=[];particles=[];
+  player={x:W*.22,y:H*.67,hp:100,head:14};
+  enemies=[];
+  for(let i=0;i<2;i++) spawnEnemy(i);
+  playing=true; restart.style.display="none"; scoreEl.textContent="Score: 0"; hpEl.textContent="HP: 100";
+}
+function spawnEnemy(i){
+  enemies.push({x:W*(.68+i*.14),y:H*(.68-(i%2)*.04),hp:40,head:13,cd:1.2+i*.6,vy:0});
+}
+function start(){
+  menu.style.display="none";
+  game.style.display="flex";
+  back.style.display="block";
+  requestAnimationFrame(()=>{ resize(); reset(); });
+}
+play.addEventListener("click", function(e){ e.preventDefault(); start(); });
+restart.addEventListener("click", function(e){ e.preventDefault(); reset(); });
+back.addEventListener("click", function(e){
+  e.preventDefault();
+  playing=false;
+  game.style.display="none";
+  menu.style.display="flex";
+  back.style.display="none";
+});;
+
+function pointerPos(e){
+  const r=canvas.getBoundingClientRect();
+  return {x:e.clientX-r.left,y:e.clientY-r.top};
+}
+canvas.addEventListener("pointerdown",e=>{
+  if(!playing)return;
+  const p=pointerPos(e),dx=p.x-player.x,dy=p.y-player.y;
+  if(Math.hypot(dx,dy)<100){drag=true;aim=p;canvas.setPointerCapture(e.pointerId)}
+});
+canvas.addEventListener("pointermove",e=>{if(drag)aim=pointerPos(e)});
+canvas.addEventListener("pointerup",e=>{
+  if(!drag)return; drag=false;
+  aim=pointerPos(e);
+  let dx=aim.x-player.x,dy=aim.y-player.y,len=Math.hypot(dx,dy)||1;
+  let power=Math.min(len,180);
+  arrows.push({x:player.x+dx/len*18,y:player.y+dy/len*18,vx:dx/len*power*3.1,vy:dy/len*power*3.1,life:3});
+});
+
+function hitTest(a,e){
+  const parts=[
+    [e.x,e.y-e.head, e.head],
+    [e.x,e.y+2,8],
+    [e.x-12,e.y+6,7],[e.x+12,e.y+6,7],
+    [e.x-9,e.y+23,7],[e.x+9,e.y+23,7]
+  ];
+  for(const p of parts)if(Math.hypot(a.x-p[0],a.y-p[1])<p[2]+4)return true;
+  return false;
+}
+function burst(x,y){
+  for(let i=0;i<9;i++)particles.push({x,y,vx:(Math.random()-.5)*90,vy:(Math.random()-.7)*90,life:.5});
+}
+
+function update(dt){
+  if(!playing)return;
+  for(const a of arrows){
+    a.vy+=360*dt;a.x+=a.vx*dt;a.y+=a.vy*dt;a.life-=dt;
+    for(const e of enemies){
+      if(e.hp>0&&hitTest(a,e)){e.hp-=20;a.life=0;burst(a.x,a.y);if(e.hp<=0){score+=100;scoreEl.textContent="Score: "+score;}}
+    }
+  }
+  arrows=arrows.filter(a=>a.life>0&&a.x>-50&&a.x<W+50&&a.y<H+80);
+  for(const e of enemies){
+    if(e.hp<=0)continue;
+    e.cd-=dt;
+    if(e.cd<=0){
+      e.cd=2.3+Math.random()*1.5;
+      let dx=player.x-e.x,dy=player.y-e.y,len=Math.hypot(dx,dy)||1;
+      arrows.push({x:e.x+dx/len*17,y:e.y+dy/len*17,vx:dx/len*145,vy:dy/len*145,life:4,enemy:true});
+    }
+  }
+  for(const a of arrows){
+    if(a.enemy&&Math.hypot(a.x-player.x,a.y-player.y)<18){
+      player.hp-=10;a.life=0;hpEl.textContent="HP: "+Math.max(0,Math.ceil(player.hp));burst(player.x,player.y);
+    }
+  }
+  enemies=enemies.filter(e=>e.hp>0);
+  if(enemies.length===0){spawnEnemy(0);spawnEnemy(1);}
+  for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=100*dt;p.life-=dt}
+  particles=particles.filter(p=>p.life>0);
+  if(player.hp<=0){playing=false;restart.style.display="block"}
+}
+
+function line(x1,y1,x2,y2,w=3){
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.lineWidth=w;ctx.stroke();
+}
+function ragdoll(o,enemy=false){
+  ctx.save();
+  ctx.strokeStyle=enemy?"#e85d5d":"#5db4e8";ctx.fillStyle=enemy?"#e85d5d":"#5db4e8";
+  ctx.lineWidth=6;ctx.lineCap="round";
+  ctx.beginPath();ctx.arc(o.x,o.y-o.head,o.head,0,Math.PI*2);ctx.fill();
+  line(o.x,o.y,o.x,o.y+20,6);
+  line(o.x,o.y+4,o.x-14,o.y+15,5);line(o.x,o.y+4,o.x+14,o.y+15,5);
+  line(o.x,o.y+20,o.x-10,o.y+38,5);line(o.x,o.y+20,o.x+10,o.y+38,5);
+  ctx.restore();
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,"#9ed8ff");g.addColorStop(1,"#e7f4ff");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="#78a95d";ctx.fillRect(0,H*.76,W,H*.24);
+  ctx.fillStyle="#5e8c48";ctx.fillRect(0,H*.76,W,5);
+
+  // Aim guide
+  if(drag){
+    ctx.strokeStyle="#3338";ctx.lineWidth=2;ctx.setLineDash([6,6]);line(player.x,player.y,aim.x,aim.y,2);ctx.setLineDash([]);
+  }
+
+  ragdoll(player,false);
+  for(const e of enemies){ragdoll(e,true);
+    ctx.fillStyle="#222";ctx.fillRect(e.x-20,e.y-55,40,5);
+    ctx.fillStyle="#e85d5d";ctx.fillRect(e.x-20,e.y-55,40*Math.max(0,e.hp/40),5);
+  }
+
+  ctx.strokeStyle="#4a2f1b";ctx.lineWidth=4;
+  for(const a of arrows){
+    line(a.x,a.y,a.x-a.vx*.025,a.y-a.vy*.025,3);
+    ctx.fillStyle="#222";ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(a.x-7,a.y-4);ctx.lineTo(a.x-7,a.y+4);ctx.closePath();ctx.fill();
+  }
+  for(const p of particles){ctx.globalAlpha=Math.max(0,p.life*2);ctx.fillStyle="#e85d5d";ctx.beginPath();ctx.arc(p.x,p.y,3,0,7);ctx.fill();ctx.globalAlpha=1}
+  if(!playing&&player&&player.hp<=0){
+    ctx.fillStyle="#0009";ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#fff";ctx.font="bold 34px Arial";ctx.textAlign="center";ctx.fillText("YOU LOST",W/2,H*.43);
+  }
+}
+
+function loop(t){let dt=Math.min((t-last)/1000,.033);last=t;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
